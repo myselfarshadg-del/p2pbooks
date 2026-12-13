@@ -503,7 +503,7 @@ export function registerFocusTap(
   timestamps: number[],
   now: number,
   windowMs = 2500,
-  requiredTaps = 4,
+  requiredTaps = 2,
 ): { shouldExit: boolean; timestamps: number[]; count: number } {
   const recent = timestamps.filter((t) => now - t <= windowMs);
   recent.push(now);

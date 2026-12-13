@@ -208,6 +208,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     paraIdx: number;
     x: number;
     y: number;
+    count: number;
   } | null>(null);
   const lastActionOpenTimeRef = useRef<number>(0);
   const focusTapTimestampsRef = useRef<number[]>([]);
@@ -1487,7 +1488,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               aria-live="polite"
               className="pointer-events-none fixed top-4 left-1/2 z-30 -translate-x-1/2 rounded-full border r-border r-surface px-3.5 py-1.5 text-[11px] font-medium shadow-sm"
             >
-              Focus Mode active · Tap 4 times anywhere to exit
+              Focus Mode active · Double-tap anywhere to exit
             </div>
           )}
 
@@ -1679,12 +1680,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                                   text,
                                 });
                                 showHighlightFeedback('Highlighted');
-                              }, 450);
+                              }, 400);
                             }}
                             onPointerMove={(e) => {
                               const start = pointerStartRef.current;
                               if (!start) return;
-                              if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) {
+                              if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 12) {
                                 if (longPressTimerRef.current) {
                                   window.clearTimeout(longPressTimerRef.current);
                                   longPressTimerRef.current = null;
@@ -1703,18 +1704,21 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                                 e.pointerType === 'touch' &&
                                 start &&
                                 !longPressTriggeredRef.current &&
-                                Date.now() - start.time < 320 &&
-                                Math.hypot(e.clientX - start.x, e.clientY - start.y) <= 12
+                                Date.now() - start.time < 350 &&
+                                Math.hypot(e.clientX - start.x, e.clientY - start.y) <= 14
                               ) {
                                 const prevTap = lastTouchTapRef.current;
                                 const now = Date.now();
-                                if (
+                                const tapCount =
                                   prevTap &&
                                   prevTap.chIdx === chIdx &&
                                   prevTap.paraIdx === paraIdx &&
-                                  now - prevTap.time <= 340 &&
-                                  Math.hypot(e.clientX - prevTap.x, e.clientY - prevTap.y) <= 32
-                                ) {
+                                  now - prevTap.time <= 400 &&
+                                  Math.hypot(e.clientX - prevTap.x, e.clientY - prevTap.y) <= 36
+                                    ? prevTap.count + 1
+                                    : 1;
+
+                                if (tapCount >= 4) {
                                   lastTouchTapRef.current = null;
                                   openParagraphToolbar(chIdx, paraIdx, text, e.clientX, e.clientY);
                                 } else {
@@ -1724,6 +1728,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                                     paraIdx,
                                     x: e.clientX,
                                     y: e.clientY,
+                                    count: tapCount,
                                   };
                                 }
                               }
