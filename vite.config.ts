@@ -15,8 +15,8 @@ export default defineConfig(() => {
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'Readest',
-          short_name: 'Readest',
+          name: 'p2p integration',
+          short_name: 'p2p integration',
           description: 'An open-source, offline-ready eBook reader PWA supporting EPUB, Markdown, and text books with deep reading themes, annotations, and read aloud.',
           theme_color: '#ffffff',
           background_color: '#ffffff',

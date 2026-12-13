@@ -456,3 +456,59 @@ export function detectBookLanguages(
   }
   return Array.from(seen);
 }
+
+const WORD_CHAR_RE = /[\p{L}\p{N}\p{M}'’\-]/u;
+
+/**
+ * Extracts the word surrounding character `offset` across Unicode scripts
+ * (English, Urdu, Arabic, Hindi, German, French, etc.), used when native
+ * browser selection is force-locked to prevent long-press copy popups.
+ */
+export function extractWordAtOffset(text: string, offset: number): string {
+  if (!text) return '';
+  const clamped = Math.max(0, Math.min(text.length - 1, offset));
+  let anchor = clamped;
+
+  if (!WORD_CHAR_RE.test(text[anchor] ?? '')) {
+    if (anchor > 0 && WORD_CHAR_RE.test(text[anchor - 1] ?? '')) {
+      anchor -= 1;
+    } else if (anchor + 1 < text.length && WORD_CHAR_RE.test(text[anchor + 1] ?? '')) {
+      anchor += 1;
+    } else {
+      return '';
+    }
+  }
+
+  let start = anchor;
+  while (start > 0 && WORD_CHAR_RE.test(text[start - 1] ?? '')) {
+    start -= 1;
+  }
+
+  let end = anchor + 1;
+  while (end < text.length && WORD_CHAR_RE.test(text[end] ?? '')) {
+    end += 1;
+  }
+
+  return text
+    .slice(start, end)
+    .replace(/^['’\-]+|['’\-]+$/g, '')
+    .trim();
+}
+
+/**
+ * Tracks consecutive taps within `windowMs` so Focus Mode only exits once
+ * `requiredTaps` (default: 4) taps occur.
+ */
+export function registerFocusTap(
+  timestamps: number[],
+  now: number,
+  windowMs = 2500,
+  requiredTaps = 4,
+): { shouldExit: boolean; timestamps: number[]; count: number } {
+  const recent = timestamps.filter((t) => now - t <= windowMs);
+  recent.push(now);
+  if (recent.length >= requiredTaps) {
+    return { shouldExit: true, timestamps: [], count: requiredTaps };
+  }
+  return { shouldExit: false, timestamps: recent, count: recent.length };
+}

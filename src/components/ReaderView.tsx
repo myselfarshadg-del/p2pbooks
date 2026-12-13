@@ -11,7 +11,7 @@ import {
   Columns2,
   Copy,
   Download,
-  EyeOff,
+  Eye,
   Gauge,
   Highlighter,
   LogIn,
@@ -52,8 +52,10 @@ import {
   calculateBookProgress,
   detectBookArabicBias,
   estimateMinutesRemaining,
+  extractWordAtOffset,
   paginateChapter,
   parseIllustrationToken,
+  registerFocusTap,
   searchBookChapters,
 } from '../utils/readerLogic';
 import { BookCover } from './BookCover';
@@ -157,9 +159,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     selectedPhrase?: string;
   } | null>(null);
   const [activeStyle, setActiveStyle] = useState<AnnotationStyle>('highlight');
+  const [activeColor, setActiveColor] = useState<HighlightColor>('yellow');
   const [noteDraft, setNoteDraft] = useState('');
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [copiedToast, setCopiedToast] = useState(false);
+  const [highlightToast, setHighlightToast] = useState<string | null>(null);
+  const [focusHintVisible, setFocusHintVisible] = useState(false);
 
   // Auto Scroll state (from Readest video 00:30)
   const [autoScrollActive, setAutoScrollActive] = useState(false);
@@ -187,6 +192,26 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const prevLayoutModeRef = useRef(settings.layoutMode);
   const restoredBookIdRef = useRef<string | null>(null);
   const lastSelfPersistedAtRef = useRef<number>(book.lastReadAt);
+
+  const longPressTimerRef = useRef<number | null>(null);
+  const pointerStartRef = useRef<{
+    x: number;
+    y: number;
+    time: number;
+    chIdx: number;
+    paraIdx: number;
+  } | null>(null);
+  const longPressTriggeredRef = useRef(false);
+  const lastTouchTapRef = useRef<{
+    time: number;
+    chIdx: number;
+    paraIdx: number;
+    x: number;
+    y: number;
+  } | null>(null);
+  const lastActionOpenTimeRef = useRef<number>(0);
+  const focusTapTimestampsRef = useRef<number[]>([]);
+  const highlightToastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (restoredBookIdRef.current !== null && book.lastReadAt === lastSelfPersistedAtRef.current) {
@@ -250,8 +275,32 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     return () => {
       if (scrollSaveTimerRef.current) window.clearTimeout(scrollSaveTimerRef.current);
       if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current);
+      if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
+      if (highlightToastTimerRef.current) window.clearTimeout(highlightToastTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (chromeVisible) {
+      setFocusHintVisible(false);
+      focusTapTimestampsRef.current = [];
+      return;
+    }
+    const timer = window.setTimeout(() => setFocusHintVisible(false), 2600);
+    return () => window.clearTimeout(timer);
+  }, [chromeVisible]);
+
+  useEffect(() => {
+    if (chromeVisible) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setChromeVisible(true);
+        focusTapTimestampsRef.current = [];
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [chromeVisible]);
 
   const activeChapter = book.chapters[chapterIndex] ?? book.chapters[0];
   const displayChapterTitle = useMemo(() => {
@@ -700,27 +749,106 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     });
   };
 
-  const handleHighlightParagraph = (color: HighlightColor, style: AnnotationStyle = activeStyle) => {
-    if (!selectedPara) return;
-    const existing = bookNotes.find(
-      (n) =>
-        n.chapterIndex === selectedPara.chapterIndex &&
-        n.paragraphIndex === selectedPara.paragraphIndex,
-    );
-    const chTitle = book.chapters[selectedPara.chapterIndex]?.title ?? `Chapter ${selectedPara.chapterIndex + 1}`;
-    onAddOrUpdateNote({
-      id: existing?.id ?? `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      bookId: book.id,
-      chapterIndex: selectedPara.chapterIndex,
-      chapterTitle: chTitle,
-      paragraphIndex: selectedPara.paragraphIndex,
-      excerpt: selectedPara.selectedPhrase || selectedPara.text,
-      note: existing?.note ?? '',
-      color,
-      style,
-      createdAt: existing?.createdAt ?? Date.now(),
-    });
-  };
+  const handleHighlightParagraph = useCallback(
+    (
+      color: HighlightColor,
+      style: AnnotationStyle = activeStyle,
+      targetOverride?: { chapterIndex: number; paragraphIndex: number; text: string },
+    ) => {
+      const target = targetOverride ?? selectedPara;
+      if (!target) return;
+      setActiveColor(color);
+      const existing = bookNotes.find(
+        (n) =>
+          n.chapterIndex === target.chapterIndex &&
+          n.paragraphIndex === target.paragraphIndex,
+      );
+      const chTitle =
+        book.chapters[target.chapterIndex]?.title ?? `Chapter ${target.chapterIndex + 1}`;
+      onAddOrUpdateNote({
+        id: existing?.id ?? `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        bookId: book.id,
+        chapterIndex: target.chapterIndex,
+        chapterTitle: chTitle,
+        paragraphIndex: target.paragraphIndex,
+        excerpt:
+          targetOverride?.text ??
+          selectedPara?.selectedPhrase ??
+          target.text,
+        note: existing?.note ?? '',
+        color,
+        style,
+        createdAt: existing?.createdAt ?? Date.now(),
+      });
+    },
+    [activeStyle, book.chapters, book.id, bookNotes, onAddOrUpdateNote, selectedPara],
+  );
+
+  const showHighlightFeedback = useCallback((message: string) => {
+    setHighlightToast(message);
+    if (highlightToastTimerRef.current) {
+      window.clearTimeout(highlightToastTimerRef.current);
+    }
+    highlightToastTimerRef.current = window.setTimeout(() => {
+      setHighlightToast(null);
+    }, 1500);
+  }, []);
+
+  const getWordAtClientPoint = useCallback((clientX: number, clientY: number): string => {
+    if (typeof document === 'undefined') return '';
+    const doc = document as Document & {
+      caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+    };
+    let node: Node | null = null;
+    let offset = 0;
+    if (typeof doc.caretPositionFromPoint === 'function') {
+      const pos = doc.caretPositionFromPoint(clientX, clientY);
+      if (pos) {
+        node = pos.offsetNode;
+        offset = pos.offset;
+      }
+    } else if (typeof document.caretRangeFromPoint === 'function') {
+      const range = document.caretRangeFromPoint(clientX, clientY);
+      if (range) {
+        node = range.startContainer;
+        offset = range.startOffset;
+      }
+    }
+    if (!node || node.nodeType !== Node.TEXT_NODE) return '';
+    return extractWordAtOffset(node.textContent ?? '', offset);
+  }, []);
+
+  const openParagraphToolbar = useCallback(
+    (chIdx: number, paraIdx: number, text: string, clientX: number, clientY: number) => {
+      const now = Date.now();
+      if (now - lastActionOpenTimeRef.current < 160) return;
+      lastActionOpenTimeRef.current = now;
+      window.getSelection()?.removeAllRanges();
+      const word = getWordAtClientPoint(clientX, clientY);
+      const existingNote = bookNotes.find(
+        (n) => n.chapterIndex === chIdx && n.paragraphIndex === paraIdx,
+      );
+      setSelectedPara({
+        chapterIndex: chIdx,
+        paragraphIndex: paraIdx,
+        text,
+        selectedPhrase: word || undefined,
+      });
+      setNoteDraft(existingNote?.note ?? '');
+      setDictResult(null);
+      setDictError(null);
+    },
+    [bookNotes, getWordAtClientPoint],
+  );
+
+  const enterFocusMode = useCallback(() => {
+    setChromeVisible(false);
+    setMoreMenuOpen(false);
+    setQuickFontOpen(false);
+    setScrubberOpen(false);
+    focusTapTimestampsRef.current = [];
+    setFocusHintVisible(true);
+  }, []);
 
   const handleLookupWord = async (rawSource: string) => {
     const cleanWord =
@@ -864,7 +992,22 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   );
 
   return (
-    <div className="r-bg relative flex h-screen flex-col overflow-hidden">
+    <div
+      className="r-bg relative flex h-screen flex-col overflow-hidden"
+      onClick={() => {
+        if (chromeVisible) return;
+        if (longPressTriggeredRef.current) {
+          longPressTriggeredRef.current = false;
+          return;
+        }
+        const res = registerFocusTap(focusTapTimestampsRef.current, Date.now(), 2500, 4);
+        focusTapTimestampsRef.current = res.timestamps;
+        if (res.shouldExit) {
+          setChromeVisible(true);
+          setFocusHintVisible(false);
+        }
+      }}
+    >
       {/* Top Reader Header Bar */}
       {chromeVisible && (
         <header className="r-bg r-border z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b px-2.5 sm:gap-4 sm:px-5">
@@ -959,6 +1102,16 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
             <button
               type="button"
+              onClick={enterFocusMode}
+              aria-label="Focus mode"
+              title="Focus Mode (Tap 4 times to exit)"
+              className="r-muted flex h-10 w-10 items-center justify-center rounded-lg transition-colors hover:bg-[var(--r-surface)] hover:text-[var(--r-fg)]"
+            >
+              <Eye className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
               onClick={() => setMoreMenuOpen((v) => !v)}
               aria-label="More reading tools"
               aria-expanded={moreMenuOpen}
@@ -1029,19 +1182,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 >
                   <Zap className="h-4 w-4" />
                   Speed Reading Mode
-                </button>
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setChromeVisible(false);
-                    setMoreMenuOpen(false);
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-medium hover:bg-[var(--r-surface-alt)]"
-                >
-                  <EyeOff className="h-4 w-4" />
-                  Focus Mode (Hide Bars)
                 </button>
 
                 <div className="my-1 border-t r-border" />
@@ -1331,29 +1471,23 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         <main
           ref={readingContainerRef}
           onScroll={handleMainScroll}
-          onClick={(e) => {
+          onClick={() => {
             if (moreMenuOpen) setMoreMenuOpen(false);
             if (quickFontOpen) setQuickFontOpen(false);
             if (scrubberOpen) setScrubberOpen(false);
-            // Clicking empty margins toggles distraction-free bars if nothing is selected
-            if (e.target === e.currentTarget && !window.getSelection()?.toString()) {
-              setChromeVisible((v) => !v);
-            }
           }}
           className={`relative flex-1 overflow-y-auto px-5 py-8 sm:px-10 sm:py-12 ${
             duoMode ? 'border-e r-border' : ''
           }`}
         >
           <div className="mx-auto flex min-h-full flex-col justify-between">
-          {!chromeVisible && (
-            <div className="mb-4 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setChromeVisible(true)}
-                className="r-surface r-border rounded-md border px-2.5 py-1 text-[11px] font-medium"
-              >
-                Show Bars
-              </button>
+          {!chromeVisible && focusHintVisible && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="pointer-events-none fixed top-4 left-1/2 z-30 -translate-x-1/2 rounded-full border r-border r-surface px-3.5 py-1.5 text-[11px] font-medium shadow-sm"
+            >
+              Focus Mode active · Tap 4 times anywhere to exit
             </div>
           )}
 
@@ -1431,7 +1565,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
                   {/* Chapter Paragraphs & Illustrations */}
                   <div
-                    className={`reader-prose space-y-5 ${
+                    className={`reader-prose reader-prose-locked space-y-5 ${
                       settings.columns === 2 && settings.layoutMode === 'paginated' && !duoMode
                         ? 'reader-columns-2'
                         : ''
@@ -1517,39 +1651,102 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                         >
                           <p
                             dir="auto"
-                            onMouseUp={() => {
-                              const sel = window.getSelection()?.toString().trim();
-                              if (sel && sel.length > 0) {
-                                setSelectedPara({
+                            onContextMenu={(e) => e.preventDefault()}
+                            onPointerDown={(e) => {
+                              if (e.button === 2) return;
+                              if (longPressTimerRef.current) {
+                                window.clearTimeout(longPressTimerRef.current);
+                                longPressTimerRef.current = null;
+                              }
+                              longPressTriggeredRef.current = false;
+                              const startX = e.clientX;
+                              const startY = e.clientY;
+                              pointerStartRef.current = {
+                                x: startX,
+                                y: startY,
+                                time: Date.now(),
+                                chIdx,
+                                paraIdx,
+                              };
+                              longPressTimerRef.current = window.setTimeout(() => {
+                                longPressTimerRef.current = null;
+                                longPressTriggeredRef.current = true;
+                                pointerStartRef.current = null;
+                                window.getSelection()?.removeAllRanges();
+                                handleHighlightParagraph(activeColor, activeStyle, {
                                   chapterIndex: chIdx,
                                   paragraphIndex: paraIdx,
                                   text,
-                                  selectedPhrase: sel,
                                 });
-                                setNoteDraft(existingNote?.note ?? '');
-                                setDictResult(null);
-                                setDictError(null);
+                                showHighlightFeedback('Highlighted');
+                              }, 450);
+                            }}
+                            onPointerMove={(e) => {
+                              const start = pointerStartRef.current;
+                              if (!start) return;
+                              if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) {
+                                if (longPressTimerRef.current) {
+                                  window.clearTimeout(longPressTimerRef.current);
+                                  longPressTimerRef.current = null;
+                                }
+                                pointerStartRef.current = null;
                               }
                             }}
-                            onClick={() => {
-                              const sel = window.getSelection()?.toString().trim();
-                              if (sel && sel.length > 0) return;
-                              if (isSelected) {
-                                setSelectedPara(null);
-                                setDictResult(null);
-                                setDictError(null);
-                              } else {
-                                setSelectedPara({
-                                  chapterIndex: chIdx,
-                                  paragraphIndex: paraIdx,
-                                  text,
-                                });
-                                setNoteDraft(existingNote?.note ?? '');
-                                setDictResult(null);
-                                setDictError(null);
+                            onPointerUp={(e) => {
+                              if (longPressTimerRef.current) {
+                                window.clearTimeout(longPressTimerRef.current);
+                                longPressTimerRef.current = null;
+                              }
+                              const start = pointerStartRef.current;
+                              pointerStartRef.current = null;
+                              if (
+                                e.pointerType === 'touch' &&
+                                start &&
+                                !longPressTriggeredRef.current &&
+                                Date.now() - start.time < 320 &&
+                                Math.hypot(e.clientX - start.x, e.clientY - start.y) <= 12
+                              ) {
+                                const prevTap = lastTouchTapRef.current;
+                                const now = Date.now();
+                                if (
+                                  prevTap &&
+                                  prevTap.chIdx === chIdx &&
+                                  prevTap.paraIdx === paraIdx &&
+                                  now - prevTap.time <= 340 &&
+                                  Math.hypot(e.clientX - prevTap.x, e.clientY - prevTap.y) <= 32
+                                ) {
+                                  lastTouchTapRef.current = null;
+                                  openParagraphToolbar(chIdx, paraIdx, text, e.clientX, e.clientY);
+                                } else {
+                                  lastTouchTapRef.current = {
+                                    time: now,
+                                    chIdx,
+                                    paraIdx,
+                                    x: e.clientX,
+                                    y: e.clientY,
+                                  };
+                                }
                               }
                             }}
-                            className={`cursor-pointer rounded-md px-2 py-1 transition-colors duration-150 ${
+                            onPointerCancel={() => {
+                              if (longPressTimerRef.current) {
+                                window.clearTimeout(longPressTimerRef.current);
+                                longPressTimerRef.current = null;
+                              }
+                              pointerStartRef.current = null;
+                            }}
+                            onPointerLeave={() => {
+                              if (longPressTimerRef.current) {
+                                window.clearTimeout(longPressTimerRef.current);
+                                longPressTimerRef.current = null;
+                              }
+                              pointerStartRef.current = null;
+                            }}
+                            onDoubleClick={(e) => {
+                              if (longPressTriggeredRef.current) return;
+                              openParagraphToolbar(chIdx, paraIdx, text, e.clientX, e.clientY);
+                            }}
+                            className={`rounded-md px-2 py-1 transition-colors duration-150 ${
                               isSelected ? 'ring-1 ring-[var(--r-primary)]' : 'hover:bg-[var(--r-surface)]/60'
                             }`}
                             style={{
@@ -1576,9 +1773,31 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                             </button>
                           )}
 
-                          {/* Floating Action & Highlight Bar (matches video 00:20) */}
+                          {/* Floating Action & Highlight Bar (opens on double-click / double-tap) */}
                           {isSelected && (
-                            <div className="r-surface r-border eink-bordered mt-2 rounded-xl border p-3 shadow-sm">
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="r-surface r-border eink-bordered mt-2 rounded-xl border p-3 shadow-sm"
+                            >
+                              <div className="mb-2 flex items-center justify-between gap-2">
+                                <span className="r-muted truncate text-[11px] font-medium">
+                                  {selectedPara.selectedPhrase
+                                    ? `Selected: "${selectedPara.selectedPhrase}"`
+                                    : 'Passage actions'}
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label="Close passage actions"
+                                  onClick={() => {
+                                    setSelectedPara(null);
+                                    setDictResult(null);
+                                    setDictError(null);
+                                  }}
+                                  className="r-muted flex h-6 w-6 shrink-0 items-center justify-center rounded hover:bg-[var(--r-surface-alt)]"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex items-center gap-1.5">
                                   <button
@@ -1764,16 +1983,25 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           )}
           </div>
 
+          {/* Highlight feedback toast for long-press */}
+          {highlightToast && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="r-contrast-btn pointer-events-none fixed bottom-20 left-1/2 z-30 -translate-x-1/2 rounded-full px-3.5 py-1.5 text-xs font-medium shadow-md"
+            >
+              {highlightToast}
+            </div>
+          )}
+
           {/* Subtle corner page indicator when bars are hidden (from video 00:17) */}
           {!chromeVisible && (
-            <button
-              type="button"
-              onClick={() => setChromeVisible(true)}
-              aria-label="Show reader controls"
-              className="r-muted fixed bottom-3 end-4 z-20 rounded-md px-2 py-1 text-xs font-mono-tabular opacity-75 hover:opacity-100"
+            <div
+              aria-label="Focus mode page indicator"
+              className="r-muted pointer-events-none fixed bottom-3 end-4 z-20 rounded-md px-2 py-1 text-xs font-mono-tabular opacity-75"
             >
               {currentGlobalPage} / {chapterPageOffsets.totalPages}
-            </button>
+            </div>
           )}
         </main>
 

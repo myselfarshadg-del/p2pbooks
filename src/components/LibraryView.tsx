@@ -22,7 +22,6 @@ import type {
 } from '../types/reader';
 import { estimateMinutesRemaining, filterAndSortBooks } from '../utils/readerLogic';
 import { BookCover } from './BookCover';
-import { PWAInstallButton } from './PWAInstallButton';
 
 interface LibraryViewProps {
   books: Book[];
@@ -85,7 +84,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             }}
             className="text-lg font-bold tracking-tight whitespace-nowrap shrink-0"
           >
-            Readest
+            p2p integration
           </a>
 
           {/* Zone 2: Clean single-line nav links */}
@@ -109,9 +108,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             })}
           </nav>
 
-          {/* Zone 3: Actions (Install PWA + Sync Account + Import Book CTA) */}
+          {/* Zone 3: Actions (Sync Account + Import Book CTA) */}
           <div className="flex items-center gap-2 shrink-0">
-            <PWAInstallButton />
 
             {user ? (
               <button

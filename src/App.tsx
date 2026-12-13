@@ -423,7 +423,7 @@ export default function App() {
     return (
       <div className="r-bg flex min-h-screen items-center justify-center p-6">
         <div className="text-center">
-          <p className="text-lg font-semibold">Readest</p>
+          <p className="text-lg font-semibold">p2p integration</p>
           <p className="r-muted mt-1 text-xs">Loading offline library...</p>
         </div>
       </div>

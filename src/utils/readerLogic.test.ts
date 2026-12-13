@@ -7,9 +7,11 @@ import {
   detectBookLanguages,
   detectLatinLanguage,
   encodeIllustrationToken,
+  extractWordAtOffset,
   filterAndSortBooks,
   paginateChapter,
   parseIllustrationToken,
+  registerFocusTap,
   searchBookChapters,
   segmentMultilingualText,
   toCloudBookMetadata,
@@ -251,4 +253,36 @@ test('detectBookLanguages summarizes all languages present across bilingual chap
   assert.ok(languages.includes('urdu'));
   assert.ok(languages.includes('arabic'));
   assert.ok(languages.includes('hindi'));
+});
+
+test('extractWordAtOffset extracts full English and Urdu words from character offsets', () => {
+  const en = 'Gregor Samsa woke from dreams.';
+  assert.equal(extractWordAtOffset(en, 8), 'Samsa');
+  assert.equal(extractWordAtOffset(en, 25), 'dreams');
+
+  const ur = 'عشق پر زور نہیں';
+  assert.equal(extractWordAtOffset(ur, 8), 'زور');
+});
+
+test('registerFocusTap exits Focus Mode only on 4 taps within window and ignores expired taps', () => {
+  let taps: number[] = [];
+  let res = registerFocusTap(taps, 1000, 2500, 4);
+  assert.equal(res.shouldExit, false);
+  assert.equal(res.count, 1);
+
+  res = registerFocusTap(res.timestamps, 1300, 2500, 4);
+  assert.equal(res.shouldExit, false);
+  res = registerFocusTap(res.timestamps, 1600, 2500, 4);
+  assert.equal(res.shouldExit, false);
+  assert.equal(res.count, 3);
+
+  res = registerFocusTap(res.timestamps, 1900, 2500, 4);
+  assert.equal(res.shouldExit, true);
+  assert.equal(res.timestamps.length, 0);
+
+  // Taps outside the 2.5s window reset cleanly
+  taps = [1000, 1200, 1400];
+  const expired = registerFocusTap(taps, 5000, 2500, 4);
+  assert.equal(expired.shouldExit, false);
+  assert.equal(expired.count, 1);
 });
