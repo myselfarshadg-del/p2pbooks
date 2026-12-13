@@ -1,0 +1,8 @@
+{
+  "name": "Readest",
+  "description": "An open-source, offline-ready eBook reader PWA supporting EPUB, Markdown, and text books with deep reading themes, annotations, parallel read, and read aloud.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

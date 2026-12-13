@@ -1,0 +1,137 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant eink (html[data-eink='true'] &);
+
+:root {
+  --r-bg: #ffffff;
+  --r-surface: #f5f6f8;
+  --r-surface-alt: #e9ecf0;
+  --r-fg: #171717;
+  --r-muted: #5c6470;
+  --r-primary: #0066cc;
+  --r-primary-fg: #ffffff;
+  --r-border: #e2e5ea;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--r-bg);
+    color: var(--r-fg);
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  button:not(:disabled),
+  a[href],
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono-tabular {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Readest surface utility classes mapped to live theme tokens */
+.r-bg {
+  background-color: var(--r-bg);
+  color: var(--r-fg);
+}
+
+.r-surface {
+  background-color: var(--r-surface);
+  color: var(--r-fg);
+}
+
+.r-surface-alt {
+  background-color: var(--r-surface-alt);
+  color: var(--r-fg);
+}
+
+.r-border {
+  border-color: var(--r-border);
+}
+
+.r-muted {
+  color: var(--r-muted);
+}
+
+.r-primary-btn {
+  background-color: var(--r-primary);
+  color: var(--r-primary-fg);
+}
+
+.r-contrast-btn {
+  background-color: var(--r-fg);
+  color: var(--r-bg);
+}
+
+/* E-Ink First-Class Mode: crisp 1px contrast borders, zero shadows, zero transitions */
+html[data-eink='true'] *,
+html[data-eink='true'] *::before,
+html[data-eink='true'] *::after {
+  box-shadow: none !important;
+  transition-duration: 0ms !important;
+  animation-duration: 0ms !important;
+}
+
+html[data-eink='true'] .eink-bordered {
+  border: 1px solid var(--r-fg) !important;
+}
+
+/* Reader typography surface */
+.reader-prose p {
+  text-align: start;
+  hanging-punctuation: first last;
+  hyphens: auto;
+  overflow-wrap: break-word;
+}
+
+.reader-columns-2 {
+  column-count: 2;
+  column-gap: 3.5rem;
+  column-rule: 1px solid var(--r-border);
+}
+
+@media (max-width: 960px) {
+  .reader-columns-2 {
+    column-count: 1;
+  }
+}
+
+/* Subtle custom scrollbars matching Readest */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--r-fg) 18%, transparent);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--r-fg) 30%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
